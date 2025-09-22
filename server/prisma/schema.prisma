@@ -1,0 +1,21 @@
+// server/prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Minimal model so Prisma can generate a client.
+// We’ll evolve this soon.
+model Listing {
+  id        String   @id @default(cuid())
+  title     String
+  price     Int
+  forType   String   // "buy" | "rent"
+  city      String
+  createdAt DateTime @default(now())
+}
