@@ -1,7 +1,8 @@
-// server/prisma/schema.prisma
+// ========= Prisma Schema for Housing MVP (no Payments) =========
 
 generator client {
   provider = "prisma-client-js"
+  output   = "../generated/prisma"
 }
 
 datasource db {
@@ -9,13 +10,235 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Minimal model so Prisma can generate a client.
-// We’ll evolve this soon.
+// ---------- Enums ----------
+
+enum UserRole {
+  BUYER
+  SELLER
+  RENTER
+  AGENT
+  ADMIN
+}
+
+enum AuthProvider {
+  PASSWORD
+  GOOGLE
+  APPLE
+}
+
+enum ListingCategory {
+  SALE
+  RENT
+}
+
+enum PropertyType {
+  APARTMENT
+  HOUSE
+  VILLA
+  CONDO
+  TOWNHOUSE
+  LAND
+  OTHER
+}
+
+enum VisitStatus {
+  REQUESTED
+  CONFIRMED
+  CANCELED
+  COMPLETED
+}
+
+enum ApplicationStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum PromotionType {
+  FEATURED
+  BOOST
+  SPONSORED
+}
+
+// ---------- Core Auth & Profiles ----------
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  phone        String?      @unique
+  name         String?
+  passwordHash String?
+  provider     AuthProvider @default(PASSWORD)
+  providerId   String?
+  role         UserRole     @default(BUYER)
+  preferences  Json?
+
+  listings     Listing[]    @relation("UserListings")
+  visits       Visit[]
+  applications Application[]
+  saved        SavedListing[]
+  inquiries    Inquiry[]
+
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+}
+
+// ---------- Listings / Properties ----------
+
 model Listing {
-  id        String   @id @default(cuid())
-  title     String
-  price     Int
-  forType   String   // "buy" | "rent"
-  city      String
+  id           String         @id @default(cuid())
+  title        String
+  description  String
+  price        Int
+  currency     String         @default("USD")
+  category     ListingCategory
+  propertyType PropertyType
+  bedrooms     Int?
+  bathrooms    Int?
+  areaSqft     Int?
+  yearBuilt    Int?
+
+  addressLine1 String?
+  addressLine2 String?
+  city         String?
+  state        String?
+  postalCode   String?
+  country      String?
+  latitude     Float?
+  longitude    Float?
+
+  photos       Photo[]
+  amenities    ListingAmenity[]
+
+  createdById  String
+  createdBy    User           @relation("UserListings", fields: [createdById], references: [id], onDelete: Cascade)
+
+  visits       Visit[]
+  applications Application[]
+  promotions   Promotion[]
+  savedBy      SavedListing[]
+  inquiries    Inquiry[]
+  analytics    ListingAnalytics?
+
+  isActive     Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([city])
+  @@index([price])
+  @@index([category, propertyType])
+}
+
+model Photo {
+  id        String  @id @default(cuid())
+  url       String
+  caption   String?
+  listingId String
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  order     Int?
+}
+
+model Amenity {
+  id       String           @id @default(cuid())
+  code     String           @unique
+  label    String
+  listings ListingAmenity[]
+}
+
+model ListingAmenity {
+  listingId String
+  amenityId String
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  amenity   Amenity @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@id([listingId, amenityId])
+}
+
+// ---------- Buyer/Renter Interactions ----------
+
+model Visit {
+  id          String      @id @default(cuid())
+  userId      String
+  listingId   String
+  scheduledAt DateTime
+  status      VisitStatus @default(REQUESTED)
+  notes       String?
+
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listing     Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([listingId, scheduledAt])
+}
+
+model Application {
+  id         String            @id @default(cuid())
+  renterId   String
+  listingId  String
+  status     ApplicationStatus @default(SUBMITTED)
+  documents  Json?
+  message    String?
+
+  renter     User    @relation(fields: [renterId], references: [id], onDelete: Cascade)
+  listing    Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  createdAt  DateTime @default(now())
+
+  @@index([renterId])
+  @@index([listingId, status])
+}
+
+model SavedListing {
+  userId    String
+  listingId String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+
+  @@id([userId, listingId])
+}
+
+model Inquiry {
+  id        String   @id @default(cuid())
+  userId    String?
+  listingId String
+  name      String?
+  email     String?
+  phone     String?
+  message   String?
+
+  user      User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([listingId])
+}
+
+// ---------- Seller Tools & Promotions ----------
+
+model Promotion {
+  id        String        @id @default(cuid())
+  listingId String
+  type      PromotionType
+  startsAt  DateTime
+  endsAt    DateTime
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([listingId, type])
+  @@index([endsAt])
+}
+
+model ListingAnalytics {
+  id         String  @id @default(cuid())
+  listingId  String  @unique
+  views      Int     @default(0)
+  inquiries  Int     @default(0)
+  favorites  Int     @default(0)
+  lastViewAt DateTime?
+
+  listing    Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
 }
